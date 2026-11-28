@@ -399,11 +399,13 @@ function learnInput(record: ReceiptRecord, signals: ReceiptSignals | null): Lear
 }
 
 /** ドライブ上の画像ファイル名。ドライブを直接開いたときに中身が分かる名前にする */
-function imageName(meta: ReceiptMeta) {
+export type ReceiptFileKind = 'jpeg' | 'pdf';
+
+function imageName(meta: ReceiptMeta, kind: ReceiptFileKind = 'jpeg') {
   const date = meta.date ?? '日付なし';
   const company = (meta.companyName || '会社名なし').replace(/[\\/:*?"<>|]/g, '_');
   const amount = meta.totalAmount != null ? `${meta.totalAmount}円` : '金額なし';
-  return `${date}_${company}_${amount}.jpg`;
+  return `${date}_${company}_${amount}.${kind === 'pdf' ? 'pdf' : 'jpg'}`;
 }
 
 function sortRecords(records: ReceiptRecord[]) {
@@ -543,13 +545,13 @@ export async function driveForUser(userId: string) {
      * 画像を保存して一覧CSVに1行追加する。
      * canAdd は一覧を読んだ後・書く前に呼ぶ（5件制限の判定をロックの中で行うため）
      */
-    async addReceipt(meta: ReceiptMeta, image: Buffer, canAdd: (count: number) => boolean, signals: ReceiptSignals | null = null): Promise<ReceiptRecord | null> {
+    async addReceipt(meta: ReceiptMeta, image: Buffer, kind: ReceiptFileKind, canAdd: (count: number) => boolean, signals: ReceiptSignals | null = null): Promise<ReceiptRecord | null> {
       const folderId = await requireFolder();
       return withLedgerLock(async () => {
         const { id: ledgerId, records } = await loadLedger(folderId);
         if (!canAdd(records.length)) return null;
-        const name = imageName(meta);
-        const id = await backend.create(folderId, name, 'image/jpeg', describe(meta, signals), 'receipt', image);
+        const name = imageName(meta, kind);
+        const id = await backend.create(folderId, name, kind === 'pdf' ? 'application/pdf' : 'image/jpeg', describe(meta, signals), 'receipt', image);
         const record = { ...meta, id, imageName: name };
         await saveLedger(ledgerId, [...records, record]);
         await updatePatterns(folderId, (p) => learn(p, learnInput(record, signals)));
@@ -565,7 +567,8 @@ export async function driveForUser(userId: string) {
         // 登録日時・登録者は変えない（patch に紛れていても元の値を残す）
         const updated = { ...record, ...patch, createdAt: record.createdAt, registeredBy: record.registeredBy, registeredById: record.registeredById };
         const { id: _id, imageName: _name, ...meta } = updated;
-        updated.imageName = imageName(meta);
+        // 名前を付け直しても、PDFはPDFのまま（拡張子を変えない）
+        updated.imageName = imageName(meta, /\.pdf$/i.test(record.imageName) ? 'pdf' : 'jpeg');
         const image = await backend.getFile(fileId);
         const signals = image ? parseDescription(image)?.signals ?? null : null;
         await backend.updateMeta(fileId, updated.imageName, describe(meta, signals));
@@ -640,10 +643,10 @@ export async function driveForActor(actor: DriveActor) {
     },
 
     /** 登録者は操作している人で決める（画面から送られた値は使わない） */
-    addReceipt(meta: ReceiptPatch & { createdAt: string }, image: Buffer, canAdd: (count: number) => boolean, signals: ReceiptSignals | null = null) {
+    addReceipt(meta: ReceiptPatch & { createdAt: string }, image: Buffer, kind: ReceiptFileKind, canAdd: (count: number) => boolean, signals: ReceiptSignals | null = null) {
       return drive.addReceipt(
         { ...meta, registeredBy: actor.displayName, registeredById: actor.staffId },
-        image, canAdd, signals,
+        image, kind, canAdd, signals,
       );
     },
 

@@ -120,7 +120,7 @@ async function main() {
       continue;
     }
 
-    await drive!.addReceipt(meta, fs.readFileSync(filePath), () => true);
+    await drive!.addReceipt(meta, fs.readFileSync(filePath), 'jpeg', () => true);
     existing.add(keyOf(meta));
     migrated++;
     if (migrated % 50 === 0) console.log(`  ${migrated}件 移行済み...`);
