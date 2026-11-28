@@ -644,6 +644,7 @@ export default function Home() {
               <option value="現金">現金</option>
               <option value="クレジットカード">クレジットカード</option>
               <option value="電子マネー">電子マネー</option>
+              <option value="口座振込">口座振込</option>
               <option value="その他">その他</option>
             </select>
           </div>

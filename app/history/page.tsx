@@ -207,6 +207,7 @@ export default function HistoryPage() {
                                             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                                 <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${receipt.paymentMethod === 'クレジットカード' ? 'bg-blue-100 text-blue-800' :
                                                     receipt.paymentMethod === '電子マネー' ? 'bg-purple-100 text-purple-800' :
+                                                        receipt.paymentMethod === '口座振込' ? 'bg-amber-100 text-amber-800' :
                                                         'bg-green-100 text-green-800'
                                                     }`}>
                                                     {receipt.paymentMethod || '現金'}
@@ -296,6 +297,7 @@ export default function HistoryPage() {
                                     <option value="現金">現金</option>
                                     <option value="クレジットカード">クレジットカード</option>
                                     <option value="電子マネー">電子マネー</option>
+                                    <option value="口座振込">口座振込</option>
                                     <option value="その他">その他</option>
                                 </select>
                             </div>

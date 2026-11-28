@@ -417,11 +417,14 @@ function parseReceiptText(page: any): ParsedReceipt {
     // --- 4. Payment Method Detection ---
     let paymentMethod = '現金'; // Default
     const creditKeywords = ['クレジット', 'カード', 'VISA', 'Master', 'JCB', 'Amex', 'Diners', 'Discover'];
+    // 請求書のPDFなどで振込先が書かれていれば口座振込（カード・電子マネーの表示があればそちらを優先）
+    const transferKeywords = ['振込', '振り込み', '振込先', '口座振替'];
     const emoneyKeywords = ['電子マネー', '交通系', 'Suica', 'Pasmo', 'ICOCA', 'PayPay', 'd払い', 'auPAY', 'Rpay', '楽天ペイ', 'QUICPay', 'iD', 'IC'];
 
     // Check for keywords
     let isCredit = false;
     let isEmoney = false;
+    let isTransfer = false;
 
     for (const line of lines) {
         for (const kw of creditKeywords) {
@@ -430,12 +433,17 @@ function parseReceiptText(page: any): ParsedReceipt {
         for (const kw of emoneyKeywords) {
             if (line.includes(kw)) isEmoney = true;
         }
+        for (const kw of transferKeywords) {
+            if (line.includes(kw)) isTransfer = true;
+        }
     }
 
     if (isCredit) {
         paymentMethod = 'クレジットカード';
     } else if (isEmoney) {
         paymentMethod = '電子マネー';
+    } else if (isTransfer) {
+        paymentMethod = '口座振込';
     }
     // If neither, keep default '現金' (Cash)
 
