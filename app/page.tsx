@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { performOCR, ParsedReceipt, cancelOCR } from '@/utils/ocr';
 import ImagePreview from '@/components/ImagePreview';
 import { rotateImage, compressForUpload } from '@/utils/image-processing';
+import { isPdf, renderPdfFirstPage } from '@/utils/pdf';
 import DriveFolderSetup, { type DriveStatus } from '@/components/DriveFolderSetup';
 import { computeSignals, preloadModel } from '@/utils/fingerprint';
 import { RECEIPT_CATEGORIES } from '@/lib/categories';
@@ -45,8 +46,13 @@ interface SubscriptionSettings {
   drive: DriveStatus;
 }
 
+// サーバー側の上限（app/api/receipts/route.ts）と同じ
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+
 export default function Home() {
   const [image, setImage] = useState<File | null>(null);
+  // PDFを選んだときの元のファイル。読み取り・見本は1ページ目の画像（image）で行い、保存はこのPDFそのもの
+  const [pdfSource, setPdfSource] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -197,7 +203,8 @@ export default function Home() {
     setStatusMessage('画像を回転中...');
     try {
       const rotatedFile = await rotateImage(image, degrees);
-      await processFile(rotatedFile);
+      // PDFの場合、回すのは読み取り用の画像だけ。保存するPDFはそのまま
+      await processFile(rotatedFile, pdfSource);
     } catch (e) {
       console.error(e);
       setStatusMessage('回転に失敗しました');
@@ -211,7 +218,27 @@ export default function Home() {
     setOcrDebugText('');
   };
 
-  const processFile = async (file: File) => {
+  /** 写真・画像・PDFを受け取り、読み取りまで進める。pdf は回転し直すときに元のPDFを引き継ぐためのもの */
+  const processFile = async (selected: File, pdf: File | null = null) => {
+    let file = selected;
+    if (isPdf(selected)) {
+      pdf = selected;
+      if (selected.size > MAX_UPLOAD_BYTES) {
+        alert('このPDFは大きすぎるため保存できません（4MBまで）。');
+        setStatusMessage('PDFが大きすぎます（4MBまで）。');
+        return;
+      }
+      setStatusMessage('PDFを開いています...');
+      try {
+        file = await renderPdfFirstPage(selected);
+      } catch (e) {
+        console.error(e);
+        alert('PDFを開けませんでした。パスワード付きや壊れたPDFは読み込めません。');
+        setStatusMessage('PDFを開けませんでした。');
+        return;
+      }
+    }
+    setPdfSource(pdf);
     setImage(file);
     setPreviewUrl(URL.createObjectURL(file));
     setIsScanning(true);
@@ -298,6 +325,7 @@ export default function Home() {
       setCurrentIndex(0);
       reset();
       setImage(null);
+      setPdfSource(null);
       setPreviewUrl(null);
       setStatusMessage('すべての処理が完了しました！');
       alert('すべての処理が完了しました！');
@@ -311,7 +339,8 @@ export default function Home() {
 
     setStatusMessage('保存中...');
     const formData = new FormData();
-    formData.append('image', await compressForUpload(image));
+    // PDFは受け取った形のまま保存する。写真・画像は縮小したJPEGにして送る
+    formData.append('image', pdfSource ?? await compressForUpload(image));
     formData.append('date', data.date);
 
     let invoiceNumber = data.invoiceNumber.replace(/[- ]/g, '');
@@ -343,6 +372,7 @@ export default function Home() {
         } else {
           alert('保存しました！');
           setImage(null);
+          setPdfSource(null);
           setPreviewUrl(null);
           reset();
           if (fileInputRef.current) fileInputRef.current.value = '';
@@ -463,10 +493,10 @@ export default function Home() {
           </label>
           <label className="block w-full p-4 text-center border-2 border-dashed border-green-300 rounded-lg cursor-pointer hover:bg-green-50 bg-green-50 text-green-700 font-semibold flex flex-col items-center justify-center h-32">
             <span className="text-2xl mb-2">🖼</span>
-            <span>アルバム (複数可)</span>
+            <span>写真・PDF (複数可)</span>
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,application/pdf,.pdf"
               multiple
               className="hidden"
               onChange={handleFileChange}

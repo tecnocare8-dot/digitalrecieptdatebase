@@ -39,14 +39,15 @@ export async function POST(request: NextRequest) {
         if (!file) {
             return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
         }
-        if (!file.type.startsWith('image/')) {
-            return NextResponse.json({ error: '画像ファイルを選択してください。' }, { status: 400 });
+        const buffer = Buffer.from(await file.arrayBuffer());
+        // 中身の先頭で見分ける（ファイルの種類の申告だけでは信用しない）
+        const isPdf = buffer.subarray(0, 5).toString('latin1') === '%PDF-';
+        if (!isPdf && !file.type.startsWith('image/')) {
+            return NextResponse.json({ error: '写真・画像またはPDFのファイルを選択してください。' }, { status: 400 });
         }
         if (file.size > MAX_IMAGE_BYTES) {
-            return NextResponse.json({ error: '画像が大きすぎます（4MBまで）。' }, { status: 413 });
+            return NextResponse.json({ error: 'ファイルが大きすぎます（4MBまで）。' }, { status: 413 });
         }
-
-        const buffer = Buffer.from(await file.arrayBuffer());
         const totalAmount = totalAmountStr ? parseInt(totalAmountStr, 10) : NaN;
 
         // Duplicate check disabled - same receipt can be saved multiple times
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
                 createdAt: new Date().toISOString(),
             },
             buffer,
+            isPdf ? 'pdf' : 'jpeg',
             (count) => {
                 const permission = addPermission(user.proExpiresAt, count);
                 if (!permission.canAdd) denied = permission.reason;

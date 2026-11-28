@@ -20,7 +20,8 @@ export async function GET(
 
         return new NextResponse(new Uint8Array(image), {
             headers: {
-                'Content-Type': 'image/jpeg',
+                // PDFで保存した領収書は、そのままブラウザのPDF表示で開けるようにする
+                'Content-Type': image.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf' : 'image/jpeg',
                 // 本人しか見られない画像なので共有キャッシュには載せない
                 'Cache-Control': 'private, max-age=3600',
             },
