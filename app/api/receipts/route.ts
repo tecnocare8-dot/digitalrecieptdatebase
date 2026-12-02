@@ -6,6 +6,7 @@ import { driveForActor } from '@/lib/drive';
 import { errorResponse } from '@/lib/api-errors';
 import { toClientReceipt } from '@/lib/receipts';
 import { sanitizeSignals } from '@/lib/stores';
+import { looksLikePdf } from '@/lib/file-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
         }
         const buffer = Buffer.from(await file.arrayBuffer());
         // 中身の先頭で見分ける（ファイルの種類の申告だけでは信用しない）
-        const isPdf = buffer.subarray(0, 5).toString('latin1') === '%PDF-';
+        const isPdf = looksLikePdf(buffer);
         if (!isPdf && !file.type.startsWith('image/')) {
             return NextResponse.json({ error: '写真・画像またはPDFのファイルを選択してください。' }, { status: 400 });
         }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireActor, type Actor } from '@/lib/auth';
 import { driveForActor } from '@/lib/drive';
 import { errorResponse } from '@/lib/api-errors';
+import { looksLikePdf } from '@/lib/file-kind';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,7 @@ export async function GET(
         return new NextResponse(new Uint8Array(image), {
             headers: {
                 // PDFで保存した領収書は、そのままブラウザのPDF表示で開けるようにする
-                'Content-Type': image.subarray(0, 5).toString('latin1') === '%PDF-' ? 'application/pdf' : 'image/jpeg',
+                'Content-Type': looksLikePdf(image) ? 'application/pdf' : 'image/jpeg',
                 // 本人しか見られない画像なので共有キャッシュには載せない
                 'Cache-Control': 'private, max-age=3600',
             },
