@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import Link from 'next/link';
-import { performOCR, ParsedReceipt, cancelOCR } from '@/utils/ocr';
+import { performOCR, parseExtractedText, cancelOCR } from '@/utils/ocr';
 import ImagePreview from '@/components/ImagePreview';
 import { rotateImage, compressForUpload } from '@/utils/image-processing';
 import { isPdf, renderPdfFirstPage } from '@/utils/pdf';
@@ -53,6 +53,8 @@ export default function Home() {
   const [image, setImage] = useState<File | null>(null);
   // PDFを選んだときの元のファイル。読み取り・見本は1ページ目の画像（image）で行い、保存はこのPDFそのもの
   const [pdfSource, setPdfSource] = useState<File | null>(null);
+  // PDFに文字として入っていた文字（あれば画像からの読み取りより正確なので、こちらを使う）
+  const [pdfText, setPdfText] = useState('');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -204,7 +206,7 @@ export default function Home() {
     try {
       const rotatedFile = await rotateImage(image, degrees);
       // PDFの場合、回すのは読み取り用の画像だけ。保存するPDFはそのまま
-      await processFile(rotatedFile, pdfSource);
+      await processFile(rotatedFile, pdfSource, pdfText);
     } catch (e) {
       console.error(e);
       setStatusMessage('回転に失敗しました');
@@ -219,7 +221,7 @@ export default function Home() {
   };
 
   /** 写真・画像・PDFを受け取り、読み取りまで進める。pdf は回転し直すときに元のPDFを引き継ぐためのもの */
-  const processFile = async (selected: File, pdf: File | null = null) => {
+  const processFile = async (selected: File, pdf: File | null = null, text = '') => {
     let file = selected;
     if (isPdf(selected)) {
       pdf = selected;
@@ -230,7 +232,9 @@ export default function Home() {
       }
       setStatusMessage('PDFを開いています...');
       try {
-        file = await renderPdfFirstPage(selected);
+        const rendered = await renderPdfFirstPage(selected);
+        file = rendered.image;
+        text = rendered.text;
       } catch (e) {
         console.error(e);
         alert('PDFを開けませんでした。パスワード付きや壊れたPDFは読み込めません。');
@@ -239,6 +243,7 @@ export default function Home() {
       }
     }
     setPdfSource(pdf);
+    setPdfText(text);
     setImage(file);
     setPreviewUrl(URL.createObjectURL(file));
     setIsScanning(true);
@@ -250,7 +255,8 @@ export default function Home() {
     setValue('category', '');
 
     try {
-      const result = await performOCR(file);
+      // 文字が入ったPDFは文字をそのまま使う。スキャンしただけのPDFや写真は画像から読み取る
+      const result = text.length >= 10 ? parseExtractedText(text) : await performOCR(file);
       setOcrDebugText(result.text);
 
       if (result.date) setValue('date', result.date);

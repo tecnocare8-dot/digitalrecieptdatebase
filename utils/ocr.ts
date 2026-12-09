@@ -73,6 +73,11 @@ export async function performOCR(imageFile: File): Promise<ParsedReceipt> {
     return parseReceiptText(page);
 }
 
+/** 文字が埋め込まれたPDFは、画像から読み取るより正確なので、取り出した文字をそのまま解析する */
+export function parseExtractedText(text: string): ParsedReceipt {
+    return parseReceiptText({ text }, true);
+}
+
 // Image Preprocessing: Grayscale + Binarization
 async function preprocessImage(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -119,7 +124,8 @@ async function preprocessImage(file: File): Promise<string> {
     });
 }
 
-function parseReceiptText(page: any): ParsedReceipt {
+/** exact: PDFから取り出した正確な文字のとき true。写真の読み違いを補う処理（O→0 など）を使わない */
+function parseReceiptText(page: any, exact = false): ParsedReceipt {
     const text: string = page.text;
     console.log('OCR Raw Text:', text); // Debug log
     const lines = text.split('\n');
@@ -129,7 +135,8 @@ function parseReceiptText(page: any): ParsedReceipt {
     let companyName: string | undefined;
 
     // --- 1. Invoice Number (Keep existing logic + Fallback + Fuzzy Correction) ---
-    const invoiceRegex = /T\s*[-0-9]{13,20}/;
+    // 正確な文字では、英字・数字の途中の T（STATEMENT など）や、行をまたぐ数字は登録番号とみなさない
+    const invoiceRegex = exact ? /(?<![A-Za-z0-9])T[ -]?(?:\d[ -]?){12}\d(?!\d)/ : /T\s*[-0-9]{13,20}/;
     const invoiceMatch = text.match(invoiceRegex);
 
     if (invoiceMatch) {
@@ -154,7 +161,7 @@ function parseReceiptText(page: any): ParsedReceipt {
 
     // Fuzzy Correction for Invoice Number
     // T followed by 13 chars that are digits OR lookalikes (S, O, D, I, Z, B, G)
-    if (!invoiceNumber) {
+    if (!invoiceNumber && !exact) {
         const fuzzyRegex = /T\s*([0-9SODIlZBG]{13})/;
         const fuzzyMatch = text.match(fuzzyRegex);
         if (fuzzyMatch) {
@@ -171,7 +178,8 @@ function parseReceiptText(page: any): ParsedReceipt {
     }
 
     // Fallback: Look for ANY 13-digit number (not starting with 0)
-    if (!invoiceNumber) {
+    // 正確な文字では使わない（口座番号と金額など、行の中の別々の数字をつなげて取り違えるため）
+    if (!invoiceNumber && !exact) {
         // Look for 13 digits, possibly spaced? No, let's stick to contiguous for now to avoid noise.
         // Actually, Tesseract often spaces digits.
         // Let's try to find 13 digits in the whole text.
@@ -417,8 +425,11 @@ function parseReceiptText(page: any): ParsedReceipt {
     // --- 4. Payment Method Detection ---
     let paymentMethod = '現金'; // Default
     const creditKeywords = ['クレジット', 'カード', 'VISA', 'Master', 'JCB', 'Amex', 'Diners', 'Discover'];
-    // 請求書のPDFなどで振込先が書かれていれば口座振込（カード・電子マネーの表示があればそちらを優先）
+    // 請求書のPDFなどで振込先・口座振替が書かれていれば口座振込。
+    // 請求書には「PayPay銀行」など銀行名や「カードでも可」の案内が載ることがあるので、これを最優先にする
     const transferKeywords = ['振込', '振り込み', '振込先', '口座振替'];
+    // 振込先の銀行名（PayPay銀行・楽天銀行など）を電子マネーと取り違えないよう、判定の前に外す
+    const withoutBankNames = (line: string) => line.replace(/\S*銀行/g, '');
     const emoneyKeywords = ['電子マネー', '交通系', 'Suica', 'Pasmo', 'ICOCA', 'PayPay', 'd払い', 'auPAY', 'Rpay', '楽天ペイ', 'QUICPay', 'iD', 'IC'];
 
     // Check for keywords
@@ -431,19 +442,19 @@ function parseReceiptText(page: any): ParsedReceipt {
             if (line.includes(kw)) isCredit = true;
         }
         for (const kw of emoneyKeywords) {
-            if (line.includes(kw)) isEmoney = true;
+            if (withoutBankNames(line).includes(kw)) isEmoney = true;
         }
         for (const kw of transferKeywords) {
             if (line.includes(kw)) isTransfer = true;
         }
     }
 
-    if (isCredit) {
+    if (isTransfer) {
+        paymentMethod = '口座振込';
+    } else if (isCredit) {
         paymentMethod = 'クレジットカード';
     } else if (isEmoney) {
         paymentMethod = '電子マネー';
-    } else if (isTransfer) {
-        paymentMethod = '口座振込';
     }
     // If neither, keep default '現金' (Cash)
 
