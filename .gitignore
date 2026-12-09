@@ -56,3 +56,6 @@ next-env.d.ts
 # local-only receipt images (dev fallback when BLOB_READ_WRITE_TOKEN is unset)
 /.local-uploads
 /.claude
+
+# PDF読み込み部品の付属データ（インストール時に node_modules から写す）
+/public/pdfjs/
